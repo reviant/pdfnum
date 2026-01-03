@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Page Numbering Tool</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/lucide/0.263.1/lucide.min.css" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-100 min-h-screen flex items-center justify-center p-4 font-sans text-slate-800">
+
+    <div class="bg-white rounded-xl shadow-lg w-full max-w-lg p-8 space-y-6">
+        
+        <div class="text-center space-y-2">
+            <h1 class="text-2xl font-bold text-slate-900">PDF Page Numberer</h1>
+            <p class="text-slate-500 text-sm">Large numbers (20pt), aligned Top-Right.</p>
+        </div>
+
+        <!-- Upload Area -->
+        <div id="dropZone" class="border-2 border-dashed border-slate-300 rounded-xl p-8 transition-colors relative hover:bg-slate-50">
+            <input type="file" id="fileInput" accept="application/pdf" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+            <div class="flex flex-col items-center gap-2 pointer-events-none">
+                <i data-lucide="upload" class="w-8 h-8 text-slate-400"></i>
+                <span class="text-sm font-medium text-slate-600">Click to upload PDF</span>
+                <span class="text-xs text-slate-400" id="fileName">No file selected</span>
+            </div>
+        </div>
+
+        <!-- Status Log for Debugging -->
+        <div id="statusLog" class="hidden p-3 bg-slate-100 rounded text-xs font-mono text-slate-600 break-all border border-slate-200">
+            Status: Ready
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="space-y-3">
+            <button id="processBtn" disabled class="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white rounded-lg font-medium transition-colors flex items-center justify-center gap-2">
+                <span>Process PDF</span>
+            </button>
+
+            <!-- Download Section -->
+            <div id="downloadSection" class="hidden space-y-3">
+                <a id="downloadBtn" href="#" class="w-full py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors flex items-center justify-center gap-2 text-center no-underline">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>Download Numbered PDF</span>
+                </a>
+                
+                <p class="text-xs text-center text-slate-500">
+                    If the button above doesn't work, <a id="fallbackLink" href="#" target="_blank" class="text-blue-600 underline">click here to open in new tab</a>.
+                </p>
+                
+                <button onclick="location.reload()" class="w-full py-2 text-sm text-slate-500 hover:text-slate-800">
+                    Start Over
+                </button>
+            </div>
+        </div>
+        
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        const fileInput = document.getElementById('fileInput');
+        const fileNameDisplay = document.getElementById('fileName');
+        const processBtn = document.getElementById('processBtn');
+        const downloadSection = document.getElementById('downloadSection');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const fallbackLink = document.getElementById('fallbackLink');
+        const statusLog = document.getElementById('statusLog');
+        const dropZone = document.getElementById('dropZone');
+
+        function log(msg, type = 'info') {
+            statusLog.classList.remove('hidden');
+            statusLog.textContent = msg;
+            if (type === 'error') {
+                statusLog.className = "p-3 bg-red-50 text-red-700 border border-red-200 rounded text-xs font-mono break-all";
+            } else {
+                statusLog.className = "p-3 bg-slate-100 text-slate-600 border border-slate-200 rounded text-xs font-mono break-all";
+            }
+        }
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                const file = e.target.files[0];
+                fileNameDisplay.textContent = file.name;
+                processBtn.disabled = false;
+                dropZone.classList.add('bg-blue-50', 'border-blue-300');
+                log(`Selected: ${file.name} (${(file.size/1024/1024).toFixed(2)} MB)`);
+            }
+        });
+
+        processBtn.addEventListener('click', async () => {
+            const file = fileInput.files[0];
+            if (!file) return;
+
+            processBtn.disabled = true;
+            processBtn.innerHTML = `<span class="animate-pulse">Processing...</span>`;
+            log("Reading file...");
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                log("Loading PDF document...");
+                
+                const pdfDoc = await PDFLib.PDFDocument.load(arrayBuffer);
+                const helveticaFont = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+                const pages = pdfDoc.getPages();
+                
+                log(`Adding numbers to ${pages.length} pages...`);
+
+                const FONT_SIZE = 20;
+
+                for (let i = 0; i < pages.length; i++) {
+                    if (i === 0) continue; // Skip index page
+
+                    const page = pages[i];
+                    const { width, height } = page.getSize();
+                    const pageNumberText = i.toString();
+
+                    // Calculate text width to align precisely to the right
+                    const textWidth = helveticaFont.widthOfTextAtSize(pageNumberText, FONT_SIZE);
+
+                    page.drawText(pageNumberText, {
+                        x: width - textWidth - 25, // 25pt margin from right edge
+                        y: height - 35,            // 35pt margin from top edge (approx 0.5 inch)
+                        size: FONT_SIZE,
+                        font: helveticaFont,
+                        color: PDFLib.rgb(0, 0, 0),
+                    });
+                }
+
+                log("Saving PDF...");
+                const pdfBytes = await pdfDoc.save();
+                
+                // Use application/octet-stream to force download
+                const blob = new Blob([pdfBytes], { type: 'application/octet-stream' });
+                const url = URL.createObjectURL(blob);
+                const originalName = file.name.replace('.pdf', '');
+                const finalName = `${originalName}_Numbered_TopRight.pdf`;
+
+                // Setup Main Button
+                downloadBtn.href = url;
+                downloadBtn.download = finalName;
+                
+                // Setup Fallback Link
+                fallbackLink.href = url;
+                fallbackLink.download = finalName;
+
+                // Update UI
+                processBtn.classList.add('hidden');
+                downloadSection.classList.remove('hidden');
+                log("Success! Click 'Download Numbered PDF' below.", 'success');
+
+            } catch (error) {
+                console.error(error);
+                log("Error: " + error.message, 'error');
+                processBtn.innerHTML = "Try Again";
+                processBtn.disabled = false;
+                alert("An error occurred: " + error.message);
+            }
+        });
+    </script>
+</body>
+</html>
